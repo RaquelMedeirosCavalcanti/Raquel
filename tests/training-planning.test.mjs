@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {planMutation,revisionFor,scopeRevision,protectedReasons} from '../lib/training-planning.ts';
+import {trainingArguments} from '../lib/training-tools.ts';
+import gateway from '../worker/agent-gateway.ts';
+const base=(id,date='2026-12-14',kind='run')=>({id,date,actualDate:'',kind,title:'Treino',status:'planned',hasPlan:true,plannedDistance:null,plannedTime:null,plannedPace:null,planNotes:'',distance:null,time:null,effort:null,notes:'',...(kind==='strength'?{workout:'A'}:{})});
+test('weekly replacement preserves results, Garmin, notes and loads, and is limited to selected modalities and dates',async()=>{
+ const keep=[{...base('done','2026-12-15'),status:'completed',actualDate:'2026-12-15',distance:5,time:1800},{...base('loaded','2026-12-16','strength'),exercises:[{name:'Agachamento',sets:3,reps:'10',rest:'1 min',load:'20 kg'}]},{...base('garmin','2026-12-17'),sourceId:'garmin:123'},{...base('notes','2026-12-18'),notes:'Orientação manual'}];
+ const old=[base('pending'),...keep,base('walk','2026-12-14','walk'),base('next','2026-12-21')];
+ const args={requestId:'week-1',weekStart:'2026-12-14',kinds:['run','strength'],expectedRevision:await scopeRevision(old.filter(s=>s.date<='2026-12-20')),sessions:[{key:'sunday',date:'2026-12-20',kind:'run',title:'Corrida leve',plannedDistance:5,plannedPaceMin:400,plannedPaceMax:450}]};
+ const result=await planMutation('replace_training_week',args,old,'owner');
+ assert.deepEqual(result.preserved.map(x=>x.id).sort(),keep.map(s=>s.id).sort());
+ assert.deepEqual(result.changes.filter(x=>x.after.deleted).map(x=>x.after.id),['pending']);
+ assert.equal(result.changes.at(-1).after.date,'2026-12-20');
+ assert.ok(result.changes.every(c=>!['done','loaded','garmin','notes','walk','next'].includes(c.after.id)));
+ await assert.rejects(()=>planMutation('replace_training_week',{...args,expectedRevision:'f'.repeat(64)},old,'owner'),/alterado/);
+ await assert.rejects(()=>planMutation('replace_training_week',{...args,sessions:[{key:'done',date:'2026-12-15',kind:'run',title:'Duplicado'}]},old,'owner'),/preservado/);
+ await assert.rejects(()=>planMutation('replace_training_week',{...args,sessions:[{key:'out',date:'2026-12-21',kind:'run',title:'Fora'}]},old,'owner'),/semana/);
+});
+test('editing prescriptions keeps loads, notes and unmentioned fields; rejects removal of loaded exercises and changes to completed records',async()=>{
+ const before={...base('strength','2026-12-14','strength'),notes:'Manter técnica',exercises:[{name:'Agachamento',sets:2,reps:'10',rest:'60 s',load:'25 kg',actualReps:'10/10'}]};
+ const args={id:before.id,expectedRevision:await revisionFor(before),patch:{exercises:[{name:'Agachamento',sets:3,reps:'8',rest:'90 s'}]}};
+ const result=await planMutation('update_training_session',args,[before],'owner');
+ assert.equal(result.changes[0].after.exercises[0].load,'25 kg');
+ assert.equal(result.changes[0].after.exercises[0].actualReps,'10/10');
+ assert.equal(result.changes[0].after.notes,before.notes);
+ await assert.rejects(()=>planMutation('update_training_session',{...args,patch:{exercises:[]}},[before],'owner'),/remover/);
+ const done={...before,status:'completed',actualDate:'2026-12-01'};
+ const doneRevision=await revisionFor(done);
+ await assert.rejects(()=>planMutation('update_training_session',{...args,expectedRevision:doneRevision},[done],'owner'),/realização/);
+ assert.ok(protectedReasons(before).length);
+});
+test('strict validation prevents result injection, invalid dates, unbounded lists and reversed paces',async()=>{
+ assert.equal(trainingArguments.create_training_session.safeParse({requestId:'x',session:{title:'a',date:'2026-12-14',kind:'run',sourceId:'garmin:1',time:100}}).success,false);
+ assert.equal(trainingArguments.create_training_session.safeParse({requestId:'x',session:{title:'a',date:'2026-02-30',kind:'run'}}).success,false);
+ assert.equal(trainingArguments.list_training_sessions.safeParse({limit:500}).success,false);
+ await assert.rejects(()=>planMutation('create_training_session',{requestId:'x',session:{title:'a',date:'2026-12-14',kind:'run',plannedPaceMin:450,plannedPaceMax:400}},[],'owner'),/pace/);
+});
+test('gateway rejects missing and wrong credentials and oversize bodies before calling the private service',async()=>{
+ let calls=0;
+ const env={AGENT_BRIDGE_TOKEN:'test-secret',APP:{call:async(name,args)=>{calls++;return {name,args};}}};
+ const request=(token,body='{}')=>new Request('https://agent.test/tools',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body});
+ assert.equal((await gateway.fetch(request(),env)).status,401);
+ assert.equal((await gateway.fetch(request('wrong'),env)).status,401);
+ assert.equal((await gateway.fetch(request('test-secret','a'.repeat(256001)),env)).status,413);
+ assert.equal(calls,0);
+ const response=await gateway.fetch(request('test-secret',JSON.stringify({name:'list_training_sessions',arguments:{}})),env);
+ assert.equal(response.status,200);assert.equal(calls,1);
+ assert.equal((await response.json()).result.name,'list_training_sessions');
+});

@@ -1,0 +1,8 @@
+{
+ "name":"meu-ritmo-agent",
+ "main":"agent-gateway.ts",
+ "compatibility_date":"2026-12-09",
+ "compatibility_flags":["nodejs_compat"],
+ "services":[{"binding":"APP","service":"meu-ritmo","entrypoint":"TrainingAgent"}],
+ "observability":{"enabled":true,"redact_query_string":true,"traces":{"enabled":true}}
+}
