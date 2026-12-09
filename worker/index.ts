@@ -1,4 +1,5 @@
 import handler from 'vinext/server/fetch-handler';
+export {TrainingAgent} from './training-entrypoint';
 import {verifyAccessToken} from '../lib/access-token';
 import {syncGarmin} from '../lib/garmin-sync';
 import {syncIntervals} from '../lib/intervals-connection';
