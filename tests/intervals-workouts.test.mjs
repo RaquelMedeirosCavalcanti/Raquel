@@ -52,3 +52,13 @@ test('blocks export when running threshold or pace zones are missing without cha
  }
  await checkIntervalsRunSettings('example-key',async()=>Response.json({threshold_pace:3,pace_zones:[75,90,100,110]}));
 });
+test('reads the current running max HR without changing athlete settings',async()=>{
+ for(const maximum of [184,200]){
+  const result=await checkIntervalsRunSettings('example-key',async(_url,options)=>{
+   assert.equal(options.method,'GET');return Response.json({threshold_pace:3,pace_zones:[75,90],max_hr:maximum});
+  });
+  assert.equal(result.maxHeartRate,maximum);
+ }
+ const missing=await checkIntervalsRunSettings('example-key',async()=>Response.json({threshold_pace:3,pace_zones:[75,90]}));
+ assert.equal(missing.maxHeartRate,undefined);
+});

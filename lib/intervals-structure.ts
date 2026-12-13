@@ -16,10 +16,10 @@ export function assertWorkoutStructure(workout:IntervalsWorkout,doc:unknown){
   if(!text){block=undefined;continue;}
   const repeat=text.match(/^(\d+)x$/);
   if(repeat){block=[];root.push({reps:Number(repeat[1]),steps:block});continue;}
-  const match=text.match(/^- .*?\s(\d+(?:\.\d+)?)(s|km|mtr)(?:\s+(\d+:\d{2})(?:-(\d+:\d{2}))?\/km Pace|\s+(\d{2,3})(?:-(\d{2,3}))?bpm)?\s+intensity=(warmup|active|interval|recovery|cooldown)$/);
+  const match=text.match(/^- .*?\s(\d+(?:\.\d+)?)(s|km|mtr)(?:\s+(\d+:\d{2})(?:-(\d+:\d{2}))?\/km Pace|\s+(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?% HR)?\s+intensity=(warmup|active|interval|recovery|cooldown)$/);
   if(!match)mismatch();
   const [,amount,unit,low,high,hrLow,hrHigh,intensity]=match!;
-  const step:Step={intensity,...(unit==='s'?{duration:Number(amount)}:{distance:Number(amount)*(unit==='km'?1000:1)}),...(low?{pace:{start:seconds(low),end:seconds(high||low),units:'secs/km'}}:{}),...(hrLow?{hr:{start:Number(hrLow),end:Number(hrHigh||hrLow),units:'bpm'}}:{})};
+  const step:Step={intensity,...(unit==='s'?{duration:Number(amount)}:{distance:Number(amount)*(unit==='km'?1000:1)}),...(low?{pace:{start:seconds(low),end:seconds(high||low),units:'secs/km'}}:{}),...(hrLow?{hr:{start:Number(hrLow),end:Number(hrHigh||hrLow),units:'%max_hr'}}:{})};
   (block||root).push(step);
  }
  const actual=(doc as {steps?:unknown})?.steps;
@@ -39,9 +39,10 @@ export function assertWorkoutStructure(workout:IntervalsWorkout,doc:unknown){
     if(!close(bounds[0],w.pace.start!)||!close(bounds[1],w.pace.end!))return false;
    }else if(r.pace)return false;
    if(w.hr){
-    if(r.hr?.units!=='bpm')return false;
+    // JSON downloads normalize %max_hr to %hr; both represent max-HR percent.
+    if(!r.hr||!['%max_hr','%hr'].includes(r.hr.units||''))return false;
     const bounds=[r.hr.start??r.hr.value,r.hr.end??r.hr.value].sort((a,b)=>(a??0)-(b??0));
-    if(!close(bounds[0],w.hr.start!)||!close(bounds[1],w.hr.end!))return false;
+    if(bounds.some((v,j)=>typeof v!=='number'||!Number.isFinite(v)||Math.abs(v-(j?w.hr!.end!:w.hr!.start!))>0.00001))return false;
    }else if(r.hr)return false;
    return true;
   });

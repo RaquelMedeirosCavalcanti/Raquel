@@ -8,6 +8,7 @@ import {sessionKind} from './modalities.ts';
 import {garminConfigured,readSyncState,syncGarmin} from './garmin-sync';
 import {sessionsForUser} from './session-store';
 import type {Session} from './runs.ts';
+import {reconcileIntervalsCalendar} from './intervals-connection';
 
 type Stored={id:string;user_id:string;data:string;updated_at:string};
 type Saved={operationId:string;saved:true;verified:true;persistedIds:string[];replacedIds:string[];preserved:PlanningMutation['preserved'];sessions:unknown[]};
@@ -32,7 +33,11 @@ export async function runTrainingTool(name:string,input:unknown):Promise<unknown
   const activities=(await sessionsForUser(userId)).filter(s=>s.sourceId?.startsWith('garmin:')).map(s=>({id:s.id,date:s.actualDate,title:s.title,kind:sessionKind(s),status:s.status,timeSeconds:s.time,calories:s.calories,avgHr:s.avgHr,distanceKm:s.distance,paceSecondsPerKm:s.distance&&s.time?s.time/s.distance:null}));
   return {dataSource:'cloudflare',configured:garminConfigured(env.SITE_OWNER_EMAIL||''),state:await readSyncState(userId),activities};
  }
- if(name==='sync_garmin_runs')return syncGarmin(userId,env.SITE_OWNER_EMAIL||'');
+ if(name==='sync_garmin_runs'){
+  const intervalsCalendar=await reconcileIntervalsCalendar(userId);
+  const imported=await syncGarmin(userId,env.SITE_OWNER_EMAIL||'');
+  return {...imported,intervalsCalendar};
+ }
  if(!Object.hasOwn(trainingArguments,name))throw Error('Ferramenta desconhecida.');
  const tool=name as TrainingToolName,args=trainingArguments[tool].parse(input??{}),database=db();
  if(tool==='list_training_sessions'){

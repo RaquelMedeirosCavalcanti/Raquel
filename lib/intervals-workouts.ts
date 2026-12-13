@@ -1,6 +1,6 @@
 import type {Session} from './runs.ts';
 
-export type IntervalsWorkout={category:'WORKOUT';type:'Run';start_date_local:string;name:string;description:string;external_id:string;target:'PACE'};
+export type IntervalsWorkout={category:'WORKOUT';type:'Run';start_date_local:string;name:string;description:string;external_id:string;target:'PACE'|'AUTO'};
 export type WorkoutPreview={id:string;date:string;title:string;description?:string;error?:string};
 export class WorkoutConversionError extends Error {}
 const fail=(message:string):never=>{throw new WorkoutConversionError(message)};
