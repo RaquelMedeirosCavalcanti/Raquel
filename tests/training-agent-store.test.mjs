@@ -15,12 +15,13 @@ function harness(){
  let beforeBatch;
  const database={withSession:()=>database,prepare(sql){let params=[];const statement={sql,get params(){return params},bind(...p){params=p;return statement;},async all(){return {results:sqlite.prepare(sql).all(...params)};},async first(){return sqlite.prepare(sql).get(...params)??null;},async run(){const r=sqlite.prepare(sql).run(...params);return {meta:{changes:Number(r.changes)}};}};return statement;},async batch(statements){if(beforeBatch){const fn=beforeBatch;beforeBatch=undefined;fn();}sqlite.exec('BEGIN');try{const r=statements.map(s=>sqlite.prepare(s.sql).all(...s.params));sqlite.exec('COMMIT');return r;}catch(e){sqlite.exec('ROLLBACK');throw e;}}};
  const env={DB:database,OWNER_USER_ID:'owner',SITE_OWNER_EMAIL:'owner@test.example'};
+ const calls=[];
  const defaults=[base('original')];
- const imports={'cloudflare:workers':{env},'./training-plan':{defaultsForUser:()=>defaults},'./training-tools.ts':tools,'./training-planning.ts':planning,'./distances.ts':distances,'./strength-series.ts':{sessionExercises:s=>s.exercises??[]},'./modalities.ts':modalities,'./garmin-sync':{},'./session-store':{}};
+ const imports={'cloudflare:workers':{env},'./training-plan':{defaultsForUser:()=>defaults},'./training-tools.ts':tools,'./training-planning.ts':planning,'./distances.ts':distances,'./strength-series.ts':{sessionExercises:s=>s.exercises??[]},'./modalities.ts':modalities,'./garmin-sync':{garminConfigured:()=>true,readSyncState:async()=>({enabled:true}),syncGarmin:async()=>({completed:2})},'./session-store':{sessionsForUser:async()=>[]},'./intervals-connection':{reconcileIntervalsCalendar:async owner=>{calls.push(owner);return {removed:3};}}};
  const code=ts.transpileModule(readFileSync(new URL('../lib/training-agent.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const exports={};new Function('exports','require',code)(exports,id=>{if(!(id in imports))throw Error(id);return imports[id];});
  const insert=s=>sqlite.prepare('INSERT OR REPLACE INTO run_sessions VALUES(?,?,?,?)').run(s.id,'owner',JSON.stringify(s),'stamp');
- return {run:exports.runTrainingTool,sqlite,insert,beforeBatch:fn=>{beforeBatch=fn}};
+ return {run:exports.runTrainingTool,sqlite,insert,calls,beforeBatch:fn=>{beforeBatch=fn}};
 }
 test('create and update are persisted, confirmed, and idempotent; conflicting request IDs and stale edits do not write',async()=>{
  const h=harness(),args={requestId:'new-run',session:{date:'2026-12-15',kind:'run',title:'Novo',plannedDistance:4}};
@@ -64,4 +65,12 @@ test('active Garmin lock blocks writes and leaves sessions untouched',async()=>{
  const h=harness();h.sqlite.prepare('INSERT INTO garmin_sync VALUES(?,?,?)').run('owner','{}',Date.now()+60000);
  await assert.rejects(()=>h.run('create_training_session',{requestId:'blocked',session:{date:'2026-12-14',kind:'run',title:'Novo'}}),/andamento/);
  assert.equal(h.sqlite.prepare('SELECT count(*) AS n FROM run_sessions').get().n,0);
+});
+
+test('keeps connection status read-only and reconciles cancelled exports only during a synchronization command',async()=>{
+ const h=harness();try{
+  await h.run('garmin_sync_status',{});assert.deepEqual(h.calls,[]);
+  const result=await h.run('sync_garmin_runs',{});
+  assert.deepEqual(h.calls,['owner']);assert.equal(result.intervalsCalendar.removed,3);assert.equal(result.completed,2);
+ }finally{h.sqlite.close();}
 });
