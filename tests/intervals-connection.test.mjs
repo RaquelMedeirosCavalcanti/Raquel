@@ -7,6 +7,7 @@ import * as runs from '../lib/runs.ts';
 import * as secrets from '../lib/intervals-secret.ts';
 import * as workouts from '../lib/intervals-workouts.ts';
 import * as structure from '../lib/intervals-structure.ts';
+import * as heartRate from '../lib/intervals-heart-rate.ts';
 function loadTs(file,imports){
  const code=ts.transpileModule(readFileSync(new URL(file,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const exports={};new Function('exports','require',code)(exports,id=>{if(!(id in imports))throw Error('Unexpected import '+id);return imports[id]});return exports;
@@ -21,7 +22,7 @@ function harness(){
  }};
  const plan={id:'owner:1',kind:'run',date:runs.today(),status:'planned',title:'Leve',hasPlan:true,planNotes:'',steps:[{label:'Corrida',detail:'3 km · 6:40–7:30 min/km'}]};
  let missingPace=false,badStructure=false,sent=[],user={userId:'owner',email:'owner@test.local'};
- const connection=loadTs('../lib/intervals-connection.ts',{'cloudflare:workers':{env},'./runs':runs,'./session-store':{sessionsForUser:async()=>[plan]},'./intervals-api':{checkIntervalsKey:async()=>({id:'123',name:'Conta de teste'}),checkIntervalsRunSettings:async()=>{if(missingPace)throw Error('Configure o Ritmo de limiar');},uploadIntervalsWorkouts:async(_key,items)=>{sent.push(...items);return items.map((item,i)=>({id:100+i,external_id:item.external_id,workout_doc:{steps:badStructure?[]:[{distance:3000,intensity:'active',pace:{start:400,end:450,units:'secs/km'}}]}}));}},'./intervals-secret':secrets,'./intervals-workouts':workouts,'./intervals-structure':structure});
+ const connection=loadTs('../lib/intervals-connection.ts',{'cloudflare:workers':{env},'./runs':runs,'./session-store':{sessionsForUser:async()=>[plan]},'./intervals-api':{checkIntervalsKey:async()=>({id:'123',name:'Conta de teste'}),checkIntervalsRunSettings:async()=>{if(missingPace)throw Error('Configure o Ritmo de limiar');},uploadIntervalsWorkouts:async(_key,items)=>{sent.push(...items);return items.map((item,i)=>({id:100+i,external_id:item.external_id,workout_doc:{steps:badStructure?[]:[{distance:3000,intensity:'active',pace:{start:400,end:450,units:'secs/km'}}]}}));}},'./intervals-secret':secrets,'./intervals-workouts':workouts,'./intervals-structure':structure,'./intervals-heart-rate':heartRate});
  const route=loadTs('../app/api/intervals/route.ts',{'../../auth':{getAppUser:async()=>user},'../../../lib/site-access':{canManageTraining:u=>u?.email==='owner@test.local',sameOrigin:req=>req.headers.get('origin')===new URL(req.url).origin},'../../../lib/runs':runs,'../../../lib/intervals-connection':connection});
  return {db,connection,route,plan,sent,setMissingPace:v=>missingPace=v,setBadStructure:v=>badStructure=v,setUser:u=>user=u};
 }

@@ -1,13 +1,14 @@
 import type {IntervalsWorkout} from './intervals-workouts.ts';
 
-type Step={duration?:number;distance?:number;pace?:{start?:number;end?:number;value?:number;units?:string};intensity?:string;reps?:number;steps?:Step[]};
+type Target={start?:number;end?:number;value?:number;units?:string};
+type Step={duration?:number;distance?:number;pace?:Target;hr?:Target;intensity?:string;reps?:number;steps?:Step[]};
 const close=(a:unknown,b:number)=>typeof a==='number'&&Number.isFinite(a)&&Math.abs(a-b)<0.1;
 const seconds=(v:string)=>{const [m,s]=v.split(':').map(Number);return m*60+s;};
 
 // Compare the parsed response with the complete prescription, including repeat
 // boundaries. A successful HTTP response alone does not confirm a workout.
 export function assertWorkoutStructure(workout:IntervalsWorkout,doc:unknown){
- const mismatch=()=>{throw Error(`${workout.name}: o Intervals.icu não confirmou todas as etapas, repetições e metas de pace. O treino não foi marcado como enviado. Confira as configurações de ritmo da corrida no Intervals.icu e tente novamente.`);};
+ const mismatch=()=>{throw Error(`${workout.name}: o Intervals.icu não confirmou todas as etapas, repetições e metas de pace ou frequência cardíaca. O treino não foi marcado como enviado. Confira as configurações de corrida no Intervals.icu e tente novamente.`);};
  const expected:Step[]=[],root=expected;
  let block:Step[]|undefined;
  for(const raw of workout.description.split('\n')){
@@ -15,10 +16,10 @@ export function assertWorkoutStructure(workout:IntervalsWorkout,doc:unknown){
   if(!text){block=undefined;continue;}
   const repeat=text.match(/^(\d+)x$/);
   if(repeat){block=[];root.push({reps:Number(repeat[1]),steps:block});continue;}
-  const match=text.match(/^- .*?\s(\d+(?:\.\d+)?)(s|km|mtr)(?:\s+(\d+:\d{2})(?:-(\d+:\d{2}))?\/km Pace)?\s+intensity=(warmup|active|interval|recovery|cooldown)$/);
+  const match=text.match(/^- .*?\s(\d+(?:\.\d+)?)(s|km|mtr)(?:\s+(\d+:\d{2})(?:-(\d+:\d{2}))?\/km Pace|\s+(\d{2,3})(?:-(\d{2,3}))?bpm)?\s+intensity=(warmup|active|interval|recovery|cooldown)$/);
   if(!match)mismatch();
-  const [,amount,unit,low,high,intensity]=match!;
-  const step:Step={intensity,...(unit==='s'?{duration:Number(amount)}:{distance:Number(amount)*(unit==='km'?1000:1)}),...(low?{pace:{start:seconds(low),end:seconds(high||low),units:'secs/km'}}:{})};
+  const [,amount,unit,low,high,hrLow,hrHigh,intensity]=match!;
+  const step:Step={intensity,...(unit==='s'?{duration:Number(amount)}:{distance:Number(amount)*(unit==='km'?1000:1)}),...(low?{pace:{start:seconds(low),end:seconds(high||low),units:'secs/km'}}:{}),...(hrLow?{hr:{start:Number(hrLow),end:Number(hrHigh||hrLow),units:'bpm'}}:{})};
   (block||root).push(step);
  }
  const actual=(doc as {steps?:unknown})?.steps;
@@ -37,6 +38,11 @@ export function assertWorkoutStructure(workout:IntervalsWorkout,doc:unknown){
     const bounds=[r.pace.start??r.pace.value,r.pace.end??r.pace.value].sort((a,b)=>(a??0)-(b??0));
     if(!close(bounds[0],w.pace.start!)||!close(bounds[1],w.pace.end!))return false;
    }else if(r.pace)return false;
+   if(w.hr){
+    if(r.hr?.units!=='bpm')return false;
+    const bounds=[r.hr.start??r.hr.value,r.hr.end??r.hr.value].sort((a,b)=>(a??0)-(b??0));
+    if(!close(bounds[0],w.hr.start!)||!close(bounds[1],w.hr.end!))return false;
+   }else if(r.hr)return false;
    return true;
   });
  }

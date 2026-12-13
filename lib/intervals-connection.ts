@@ -5,6 +5,7 @@ import {sessionsForUser} from './session-store';
 import {checkIntervalsKey,checkIntervalsRunSettings,uploadIntervalsWorkouts,type Athlete} from './intervals-api';
 import {encryptIntervalsKey,decryptIntervalsKey} from './intervals-secret';
 import {previewWorkouts,toIntervalsWorkout} from './intervals-workouts';
+import {withHeartRateTargets} from './intervals-heart-rate';
 
 type Sent={hash:string;eventId:string;sentAt:string;structureVersion?:2};
 type Connection={athlete:Athlete;automatic:boolean;connectedAt:string;lastAttempt?:string;lastSuccess?:string;lastCount?:number;error?:string;issues?:string[];sent:Record<string,Sent>};
@@ -66,7 +67,8 @@ export async function syncIntervals(userId:string,options:{automatic?:boolean;fr
   const pending:{id:string;hash:string;workout:ReturnType<typeof toIntervalsWorkout>}[]=[];
   let unchanged=0;
   for(const p of preview.filter(p=>!p.error)){
-   const workout=toIntervalsWorkout(sessions.find(s=>s.id===p.id)!);
+   const session=sessions.find(s=>s.id===p.id)!;
+   const workout=withHeartRateTargets(session,toIntervalsWorkout(session));
    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(workout)))),b=>b.toString(16).padStart(2,'0')).join('');
    if(state.sent[p.id]?.hash===hash&&state.sent[p.id]?.structureVersion===2)unchanged++;else pending.push({id:p.id,hash,workout});
   }
