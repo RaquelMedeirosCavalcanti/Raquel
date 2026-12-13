@@ -28,8 +28,9 @@ export async function uploadIntervalsWorkouts(key:string,workouts:IntervalsWorko
 }
 
 export async function checkIntervalsRunSettings(key:string,fetcher:typeof fetch=fetch){
- const settings=await intervalsRequest(key,'/sport-settings/Run',undefined,fetcher) as {threshold_pace?:unknown;pace_zones?:unknown};
+ const settings=await intervalsRequest(key,'/sport-settings/Run',undefined,fetcher) as {threshold_pace?:unknown;pace_zones?:unknown;max_hr?:unknown};
  if(!settings||typeof settings.threshold_pace!=='number'||!Number.isFinite(settings.threshold_pace)||settings.threshold_pace<=0||!Array.isArray(settings.pace_zones)||!settings.pace_zones.length){
   throw new IntervalsApiError('Antes de enviar: no Intervals.icu, abra Configurações > Corrida > Ritmo (Pace), configure seu Ritmo de limiar (Threshold Pace) e salve as zonas de ritmo. Depois volte ao Meu Ritmo e reenvie o treino. Essa configuração permite que o Garmin receba as etapas e metas de pace.');
  }
+ return {maxHeartRate:typeof settings.max_hr==='number'&&Number.isFinite(settings.max_hr)&&settings.max_hr>=40&&settings.max_hr<=250?settings.max_hr:undefined};
 }

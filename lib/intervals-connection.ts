@@ -64,19 +64,25 @@ export async function syncIntervals(userId:string,options:{automatic?:boolean;fr
   const invalid=preview.filter(p=>p.error);
   state.issues=invalid.map(p=>`${p.title}: ${p.error}`);
   if(invalid.length&&!options.automatic)throw Error('Há etapas que precisam de revisão. Selecione somente os treinos disponíveis na prévia.');
+  const hasHeartRate=preview.filter(p=>!p.error).some(p=>sessions.find(s=>s.id===p.id)?.steps?.some(step=>/\d\s*(?:bpm|batimentos\s*\/\s*min)\b/i.test(step.detail)));
+  let cachedKey:string|undefined,runSettings:Awaited<ReturnType<typeof checkIntervalsRunSettings>>|undefined;
+  if(hasHeartRate){
+   cachedKey=await decryptIntervalsKey(row.key_cipher,userId,env.INTERVALS_ENCRYPTION_KEY!);
+   runSettings=await checkIntervalsRunSettings(cachedKey);
+  }
   const pending:{id:string;hash:string;workout:ReturnType<typeof toIntervalsWorkout>}[]=[];
   let unchanged=0;
   for(const p of preview.filter(p=>!p.error)){
    const session=sessions.find(s=>s.id===p.id)!;
-   const workout=withHeartRateTargets(session,toIntervalsWorkout(session));
+   const workout=withHeartRateTargets(session,toIntervalsWorkout(session),runSettings?.maxHeartRate);
    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(workout)))),b=>b.toString(16).padStart(2,'0')).join('');
    if(state.sent[p.id]?.hash===hash&&state.sent[p.id]?.structureVersion===2)unchanged++;else pending.push({id:p.id,hash,workout});
   }
   // Keep one bounded request per batch. External IDs make retries idempotent.
   if(pending.length>100)throw Error('Selecione até 100 treinos por envio.');
   if(pending.length){
-   const key=await decryptIntervalsKey(row.key_cipher,userId,env.INTERVALS_ENCRYPTION_KEY!);
-   await checkIntervalsRunSettings(key);
+   const key=cachedKey||await decryptIntervalsKey(row.key_cipher,userId,env.INTERVALS_ENCRYPTION_KEY!);
+   if(!runSettings)await checkIntervalsRunSettings(key);
    const returned=await uploadIntervalsWorkouts(key,pending.map(p=>p.workout));
    // Validate the entire batch before persisting any successful sends.
    for(const p of pending){

@@ -1,0 +1,53 @@
+{
+  "target": "HR",
+  "steps": [
+    {
+      "text": "Aquecimento",
+      "duration": 300,
+      "warmup": true,
+      "intensity": "warmup",
+      "hr": {
+        "start": 55.5,
+        "end": 64,
+        "units": "%max_hr"
+      },
+      "_hr": {
+        "value": 119.5,
+        "start": 111,
+        "end": 128
+      }
+    },
+    {
+      "text": "Corrida",
+      "duration": 600,
+      "intensity": "active",
+      "pace": {
+        "start": 345,
+        "end": 355,
+        "units": "secs/km"
+      },
+      "_pace": {
+        "value": 2.857726066544193,
+        "start": 2.816901408450704,
+        "end": 2.898550724637681
+      },
+      "_distance": 1714.6356
+    },
+    {
+      "text": "Desaquecimento",
+      "duration": 300,
+      "cooldown": true,
+      "intensity": "cooldown",
+      "hr": {
+        "start": 46,
+        "end": 55,
+        "units": "%max_hr"
+      },
+      "_hr": {
+        "value": 101,
+        "start": 92,
+        "end": 110
+      }
+    }
+  ]
+}
